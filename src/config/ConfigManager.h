@@ -9,7 +9,9 @@ struct Profile {
     std::filesystem::path model;
     std::string id, family, quant;
     std::filesystem::path mtpModelPath;
+    std::filesystem::path visionProjector; // Empty disables vision. Keep the projector on CPU.
     bool missing = false, mtpFileAvailable = false; // Background filesystem status; not serialized.
+    bool autoFitContext = false;
     int context = 32768, maxContext = 262144, parallel = 1, gpuLayers = 999, cpuMoe = 27;
     int topK = 20, batchSize = 512, ubatchSize = 253;
     double temperature = 0.3, topP = 0.95;
@@ -19,6 +21,9 @@ struct Profile {
     std::string tools = "all", toolsRuntime = "docker:ai-cpp-sandbox";
     // Web UI agentic loop limit: 0 = do not override Web UI, -1 = Infinity.
     int agentTurnLimit = 0;
+    int reasoningBudget = -1; // Omit the flag by default. Zero ends thinking immediately.
+    std::string lazyMode = "auto"; // Use llama.cpp defaults unless explicitly configured.
+    std::string loadMode = "auto";
 
     // Highest context size this profile is intended to expose in the GUI.
     // The Model Settings slider uses discrete power-of-two-ish positions and

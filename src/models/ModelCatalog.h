@@ -21,6 +21,7 @@ config::InstalledModel fromExisting(const std::filesystem::path&);
 std::vector<config::InstalledModel> discoverInFolder(const std::filesystem::path&);
 // Filesystem validation runs on a worker, not the message loop.
 std::filesystem::path validateGguf(const std::filesystem::path&);
+bool modelFilesPresent(const std::filesystem::path&);
 std::string newModelId();
 // Reuse a registration for the same path without resetting its tuning.
 void registerModel(config::Settings&, config::InstalledModel);

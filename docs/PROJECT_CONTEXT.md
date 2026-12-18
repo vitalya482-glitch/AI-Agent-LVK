@@ -66,6 +66,8 @@ The default `Qwen3-Coder-30B-A3B` profile currently uses:
 
 The main launcher toolbar contains a **Model Settings** button. It opens a native Win32 per-profile editor with short explanations beside every currently discussed tuning parameter: context, temperature, top-k, top-p, presence/repeat/frequency penalties, batch size, ubatch size, parallel slots, GPU layers, CPU MoE layers, K/V cache types, Flash Attention, agent turn limit, `spec_type`, and `spec_draft_n_max`. Values are persisted to the selected profile and become active after Start/Restart.
 
+The per-model `auto_fit_context` option adds an Auto-fit checkbox. When enabled, the launcher passes `-c 0 --fit on` and omits explicit `-ngl`, allowing llama.cpp's memory-fit routine to select context and GPU-layer placement using free device memory at startup. Saved manual context and GPU-layer values remain intact for when Auto-fit is disabled. This requires a llama.cpp server build with `--fit` support; the effective context can vary as available memory changes.
+
 Agent turn limit is stored as `agent_turn_limit`: `0` means Off, `10`, `20`,
 `50` and `100` are explicit limits, and `-1` means Unlimited. llama.cpp has no
 server CLI flag for this Web UI-only setting. The launcher therefore omits the

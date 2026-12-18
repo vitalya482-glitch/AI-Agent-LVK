@@ -4,6 +4,18 @@
 #include <objbase.h>
 
 namespace lvk::models {
+namespace {
+constexpr wchar_t qwen4First[]=L"Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf";
+constexpr wchar_t qwen4Second[]=L"Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf";
+bool named(const std::filesystem::path& path,const wchar_t* name) {
+    return _wcsicmp(path.filename().c_str(),name)==0;
+}
+}
+bool modelFilesPresent(const std::filesystem::path& path) {
+    std::error_code ec;
+    if(named(path,qwen4Second)||!std::filesystem::is_regular_file(path,ec))return false;
+    return !named(path,qwen4First)||std::filesystem::is_regular_file(path.parent_path()/qwen4Second,ec);
+}
 const std::vector<ModelCatalogEntry>& catalog() {
     // The Qwen3.6-35B-A3B model card specifies a 262144-token context window.
     // This is the GUI capability ceiling; actual usable context still depends on
@@ -35,11 +47,12 @@ std::string newModelId() {
 std::filesystem::path validateGguf(const std::filesystem::path& input) {
     if(input.empty()||input.wstring().find(L'\0')!=std::wstring::npos)
         throw std::runtime_error("Invalid model path.");
-    const auto path=std::filesystem::absolute(input).lexically_normal();
+    auto path=std::filesystem::absolute(input).lexically_normal();
+    if(named(path,qwen4Second))path.replace_filename(qwen4First);
     if(_wcsicmp(path.extension().c_str(),L".gguf")!=0)
         throw std::runtime_error("Select a .gguf file, not a .part or executable.");
-    if(!std::filesystem::is_regular_file(path))
-        throw std::runtime_error("Model file not found: "+util::pathText(path));
+    if(!modelFilesPresent(path))
+        throw std::runtime_error("Model file or required GGUF shard missing: "+util::pathText(path));
     return path;
 }
 config::InstalledModel fromCatalog(const ModelCatalogEntry& entry,const std::filesystem::path& path) {
@@ -59,6 +72,12 @@ config::InstalledModel fromExisting(const std::filesystem::path& input) {
     }
     auto model=config::InstalledModel{};
     model.id=newModelId();model.model=path;model.name=util::pathText(path.stem());
+    if(named(path,qwen4First)){
+        model.name="Qwen4-35B-A3B UD-Q6_K_XL";
+        model.family="qwen4exp";model.quant="UD-Q6_K_XL";
+        model.context=16384;model.maxContext=1048576;model.cpuMoe=32;
+        return model;
+    }
     model.context=8192;model.maxContext=8192; // Unknown capabilities are never guessed from the name.
     return model;
 }
@@ -74,7 +93,7 @@ std::vector<config::InstalledModel> discoverInFolder(const std::filesystem::path
     while(it!=end){
         const auto entry=*it;
         ec.clear();
-        if(entry.is_regular_file(ec)&&!ec&&_wcsicmp(entry.path().extension().c_str(),L".gguf")==0)
+        if(_wcsicmp(entry.path().extension().c_str(),L".gguf")==0&&modelFilesPresent(entry.path()))
             result.push_back(fromExisting(entry.path()));
         it.increment(ec);
         if(ec)ec.clear();

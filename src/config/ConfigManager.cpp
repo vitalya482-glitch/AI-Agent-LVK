@@ -12,6 +12,7 @@ Profile decode(const Json& j, bool legacy) {
     p.name=j.at(legacy?"name":"display_name").str();
     p.model=util::wide(j.at(legacy?"model":"path").str());
     p.id=j.at("id").str();p.family=j.at("family").str();p.quant=j.at("quant").str();
+    p.visionProjector=util::wide(j.at("vision_projector").str());
     p.mtpModelPath=util::wide(j.at("mtp_model_path").str());
 #define INT(key,member) p.member=j.at(key).integer(p.member)
 #define NUM(key,member) p.member=j.at(key).num(p.member)
@@ -19,12 +20,21 @@ Profile decode(const Json& j, bool legacy) {
     INT("context",context);INT("max_context",maxContext);INT("parallel",parallel);INT("gpu_layers",gpuLayers);INT("cpu_moe",cpuMoe);
     INT("top_k",topK);INT("batch_size",batchSize);INT("ubatch_size",ubatchSize);INT("spec_draft_n_max",specDraftNMax);
     INT("agent_turn_limit",agentTurnLimit);
+    INT("reasoning_budget",reasoningBudget);
+    STR("lazy_mode",lazyMode);
+    STR("load_mode",loadMode);
+    if(p.loadMode!="auto" && p.loadMode!="none")
+        throw std::runtime_error("Invalid load_mode. Use auto or none.");
+    if(p.lazyMode!="auto" && p.lazyMode!="on" && p.lazyMode!="off")
+        throw std::runtime_error("Invalid lazy_mode. Use auto, on or off.");
+    if(p.reasoningBudget < -1)throw std::runtime_error("Invalid reasoning budget.");
     NUM("temperature",temperature);NUM("top_p",topP);NUM("presence_penalty",presencePenalty);NUM("repeat_penalty",repeatPenalty);NUM("frequency_penalty",frequencyPenalty);
     STR("kv_k",kvK);STR("kv_v",kvV);STR("tools",tools);STR("tools_runtime",toolsRuntime);STR("spec_type",specType);
 #undef INT
 #undef NUM
 #undef STR
     p.mtpSupported=j.at("mtp_supported").flag();
+    p.autoFitContext=j.at("auto_fit_context").flag();
     p.flashAttention=j.at("flash_attention").str();
     if(p.flashAttention.empty())p.flashAttention=j.at("flash_attention").flag(true)?"on":"off";
     if(p.name.empty()||p.model.empty())throw std::runtime_error("A registered model has no name or path.");
@@ -39,11 +49,16 @@ Json encode(const Profile& p) {
     return Json::Object{
         {"id",p.id},{"display_name",p.name},{"path",util::pathText(p.model)},{"family",p.family},{"quant",p.quant},
         {"mtp_model_path",util::pathText(p.mtpModelPath)},{"context",p.context},{"max_context",p.maxContext},
+        {"auto_fit_context",p.autoFitContext},
         {"parallel",p.parallel},{"gpu_layers",p.gpuLayers},{"cpu_moe",p.cpuMoe},
         {"temperature",p.temperature},{"top_k",p.topK},{"top_p",p.topP},{"presence_penalty",p.presencePenalty},
         {"repeat_penalty",p.repeatPenalty},{"frequency_penalty",p.frequencyPenalty},{"batch_size",p.batchSize},
         {"ubatch_size",p.ubatchSize},{"kv_k",p.kvK},{"kv_v",p.kvV},{"flash_attention",p.flashAttention},
         {"tools",p.tools},{"tools_runtime",p.toolsRuntime},{"agent_turn_limit",p.agentTurnLimit},{"mtp_supported",p.mtpSupported},
+        {"vision_projector",util::pathText(p.visionProjector)},
+        {"reasoning_budget",p.reasoningBudget},
+        {"lazy_mode",p.lazyMode},
+        {"load_mode",p.loadMode},
         {"spec_type",p.specType},{"spec_draft_n_max",p.specDraftNMax}
     };
 }

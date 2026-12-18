@@ -1,4 +1,5 @@
 #include "launcher/LlamaManager.h"
+#include "models/ModelCatalog.h"
 #include "port/PortChecker.h"
 #include "process/ProcessRunner.h"
 #include "util/Text.h"
@@ -26,9 +27,9 @@ std::wstring LlamaManager::commandLine(const config::Settings& s, const config::
     const auto executable=std::filesystem::path(w(s.llamaCommand)).filename().wstring();
     const bool directServer=_wcsicmp(executable.c_str(),L"llama-server.exe")==0||_wcsicmp(executable.c_str(),L"llama-server")==0;
     std::wstring line = std::wstring(directServer?L"-m ":L"serve -m ") + q(p.model)
-        + L" -c " + std::to_wstring(p.context)
+        + (p.autoFitContext ? std::wstring(L" -c 0 --fit on") : std::wstring(L" -c ") + std::to_wstring(p.context))
         + L" -np " + std::to_wstring(p.parallel)
-        + L" -ngl " + std::to_wstring(p.gpuLayers)
+        + (p.autoFitContext ? std::wstring{} : std::wstring(L" -ngl ") + std::to_wstring(p.gpuLayers))
         + L" -ncmoe " + std::to_wstring(p.cpuMoe)
         + L" --temp " + std::to_wstring(p.temperature)
         + L" --top-k " + std::to_wstring(p.topK)
@@ -41,6 +42,14 @@ std::wstring LlamaManager::commandLine(const config::Settings& s, const config::
         + L" -ctk " + arg(p.kvK)
         + L" -ctv " + arg(p.kvV)
         + L" --flash-attn " + arg(p.flashAttention);
+
+    if (!p.visionProjector.empty())
+        line += L" --mmproj " + q(p.visionProjector) + L" --no-mmproj-offload";
+    if (p.reasoningBudget >= 0)
+        line += L" --reasoning-budget " + std::to_wstring(p.reasoningBudget);
+    if (p.lazyMode == "off" || p.lazyMode == "on")
+        line += L" --lazy-mode " + w(p.lazyMode);
+    if (p.loadMode == "none") line += L" --load-mode none";
 
     // Never request MTP from a profile that is not explicitly marked as MTP-capable.
     if (p.mtpSupported && p.mtpFileAvailable && !p.mtpModelPath.empty() && p.specType != "none") {
@@ -63,7 +72,12 @@ std::wstring LlamaManager::commandLine(const config::Settings& s, const config::
 bool LlamaManager::start(const config::Settings& s, const config::Profile& p, std::string& e) {
     if (running()) { e = "llama server is already running."; return false; }
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(p.model,ec)) { e = "Model file not found: "+util::pathText(p.model); return false; }
+    if (!models::modelFilesPresent(p.model)) { e = "Model file or GGUF shard missing: "+util::pathText(p.model); return false; }
+    if (!p.visionProjector.empty() && (!p.visionProjector.is_absolute() ||
+        !std::filesystem::is_regular_file(p.visionProjector,ec))) {
+        e = "Vision projector missing or path not absolute: " + util::pathText(p.visionProjector);
+        return false;
+    }
     const auto exe=process::findOnPath(w(s.llamaCommand));
     if(exe.empty()){e="llama executable not found: "+s.llamaCommand;return false;}
     auto checked=p;checked.mtpFileAvailable=!p.mtpModelPath.empty()&&std::filesystem::is_regular_file(p.mtpModelPath,ec);

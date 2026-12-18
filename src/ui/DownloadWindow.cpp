@@ -1,3 +1,4 @@
+#include "ui/Theme.h"
 #include "ui/DownloadWindow.h"
 #include "ui/FilePicker.h"
 #include "util/Text.h"
@@ -11,7 +12,7 @@ constexpr UINT kProgress=WM_APP+100,kComplete=WM_APP+101;
 constexpr int kBrowse=10,kDownload=11,kCancel=12,kModel=13;
 HWND control(HWND window,const wchar_t* type,const wchar_t* text,int x,int y,int width,int height,DWORD style=0,int id=0){
     HWND child=CreateWindowW(type,text,WS_CHILD|WS_VISIBLE|style,x,y,width,height,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
-    SendMessageW(child,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);return child;
+    return child;
 }
 int choice(HWND owner,const wchar_t* title,const wchar_t* text,const wchar_t* first,const wchar_t* second){
     const TASKDIALOG_BUTTON buttons[]={{100,first},{101,second}};
@@ -27,7 +28,7 @@ void DownloadWindow::show(const std::filesystem::path& lastFolder){
     if(window_){ShowWindow(window_,SW_RESTORE);SetForegroundWindow(window_);return;}
     closeRequested_=false;
     WNDCLASSW klass{};klass.lpfnWndProc=proc;klass.hInstance=GetModuleHandleW(nullptr);klass.lpszClassName=L"AI-Agent-LVK-Download";
-    klass.hCursor=LoadCursorW(nullptr,IDC_ARROW);klass.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);RegisterClassW(&klass);
+    klass.hCursor=LoadCursorW(nullptr,IDC_ARROW);klass.hbrBackground=theme::background();RegisterClassW(&klass);
     window_=CreateWindowExW(WS_EX_DLGMODALFRAME,klass.lpszClassName,L"Download Model",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,700,425,parent_,nullptr,klass.hInstance,this);
     if(!window_){log_("Cannot create Download Model window.");return;}
     SetWindowTextW(folder_,lastFolder.c_str());ShowWindow(window_,SW_SHOW);
@@ -113,6 +114,8 @@ LRESULT CALLBACK DownloadWindow::proc(HWND window,UINT message,WPARAM wp,LPARAM 
         self->progress_=control(window,PROGRESS_CLASSW,L"",20,279,635,23);
         self->download_=control(window,L"BUTTON",L"Download",430,328,110,30,WS_TABSTOP,kDownload);
         self->cancelButton_=control(window,L"BUTTON",L"Cancel",548,328,110,30,WS_TABSTOP,kCancel);
+        theme::apply(window, theme::amber, kDownload);
+        theme::tint(self->file_, RGB(222, 232, 241));
         self->details();return 0;
     case WM_COMMAND:
         if(LOWORD(wp)==kModel&&HIWORD(wp)==CBN_SELCHANGE){self->details();return 0;}

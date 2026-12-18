@@ -1,3 +1,4 @@
+#include "ui/Theme.h"
 #include "ui/DockerSettingsWindow.h"
 #include "util/Text.h"
 
@@ -34,7 +35,7 @@ bool DockerSettingsWindow::ensureClass() {
     klass.hInstance = GetModuleHandleW(nullptr);
     klass.lpszClassName = kClassName;
     klass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    klass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    klass.hbrBackground = theme::background();
     registered = RegisterClassW(&klass) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
     return registered;
 }
@@ -81,21 +82,21 @@ void DockerSettingsWindow::createControls() {
     SendMessageW(enabled_, BM_SETCHECK, enabledValue_ ? BST_CHECKED : BST_UNCHECKED, 0);
     CreateWindowW(L"STATIC", L"Docker is optional. Start AI can run llama.cpp without it.",
         WS_CHILD | WS_VISIBLE | SS_LEFT, 300, 22, 350, 22, window_, nullptr, nullptr, nullptr);
-    status_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"Checking Docker status...",
+    status_ = CreateWindowExW(0, L"EDIT", L"Checking Docker status...",
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY,
         20, 62, 630, 145, window_, nullptr, nullptr, nullptr);
     CreateWindowW(L"BUTTON", L"Connect / Start Docker", WS_CHILD | WS_VISIBLE,
-        20, 225, 190, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kConnect)), nullptr, nullptr);
+        20, 225, 204, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kConnect)), nullptr, nullptr);
     CreateWindowW(L"BUTTON", L"Disconnect sandbox", WS_CHILD | WS_VISIBLE,
-        220, 225, 160, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kDisconnect)), nullptr, nullptr);
+        233, 225, 204, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kDisconnect)), nullptr, nullptr);
     CreateWindowW(L"BUTTON", L"Rebuild Sandbox", WS_CHILD | WS_VISIBLE,
-        390, 225, 150, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kRebuild)), nullptr, nullptr);
+        446, 225, 204, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kRebuild)), nullptr, nullptr);
     CreateWindowW(L"BUTTON", L"Refresh status", WS_CHILD | WS_VISIBLE,
-        550, 225, 100, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kRefresh)), nullptr, nullptr);
+        20, 270, 204, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kRefresh)), nullptr, nullptr);
     CreateWindowW(L"BUTTON", L"Open Workspace", WS_CHILD | WS_VISIBLE,
-        20, 270, 150, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kOpenWorkspace)), nullptr, nullptr);
+        233, 270, 204, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kOpenWorkspace)), nullptr, nullptr);
     CreateWindowW(L"BUTTON", L"Change Workspace", WS_CHILD | WS_VISIBLE,
-        180, 270, 160, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kChangeWorkspace)), nullptr, nullptr);
+        446, 270, 204, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kChangeWorkspace)), nullptr, nullptr);
     CreateWindowW(L"BUTTON", L"Close", WS_CHILD | WS_VISIBLE,
         565, 335, 85, 30, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kClose)), nullptr, nullptr);
     updateEnabledState();
@@ -125,6 +126,7 @@ LRESULT CALLBACK DockerSettingsWindow::windowProc(HWND window, UINT message, WPA
     switch (message) {
     case WM_CREATE:
         self->createControls();
+        theme::apply(window, theme::sky, kConnect);
         return 0;
     case WM_SIZE:
         self->layout();

@@ -1,3 +1,4 @@
+#include "ui/Theme.h"
 #include "ui/ModelSettingsWindow.h"
 #include "util/Text.h"
 #include <commctrl.h>
@@ -11,7 +12,7 @@
 namespace lvk::ui {
 namespace {
 constexpr wchar_t kClassName[] = L"AI-Agent-LVK-ModelSettings";
-constexpr int kSave = 9001, kCancel = 9002;
+constexpr int kSave = 9001, kCancel = 9002, kAutoFitContext = 9003;
 
 constexpr std::array<int, 13> kContextSizes = {
     512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152
@@ -36,7 +37,7 @@ constexpr std::array<SamplingPreset, 3> kSamplingPresets = {{
 enum Field : size_t {
     Context, Temperature, TopK, TopP, PresencePenalty, RepeatPenalty,
     FrequencyPenalty, BatchSize, UBatchSize, Parallel, GpuLayers, CpuMoe,
-    KvK, KvV, FlashAttention, AgentTurnLimit, SpecType, SpecDraftNMax, FieldCount
+    KvK, KvV, FlashAttention, AgentTurnLimit, ReasoningBudget, SpecType, SpecDraftNMax, VisionProjector, FieldCount
 };
 
 struct State {
@@ -44,6 +45,7 @@ struct State {
     std::array<HWND, FieldCount> controls{};
     HWND presetCombo{};
     HWND contextDescription{};
+    HWND autoFitContext{};
     bool applyingPreset = false;
     bool saved = false;
     bool contextChanged = false;
@@ -67,13 +69,15 @@ std::wstring number(double value) {
 }
 
 HWND addStatic(HWND parent, int x, int y, int w, int h, const wchar_t* value) {
-    return CreateWindowW(L"STATIC", value, WS_CHILD | WS_VISIBLE | SS_LEFT,
+    HWND label = CreateWindowW(L"STATIC", value, WS_CHILD | WS_VISIBLE | SS_LEFT,
         x, y, w, h, parent, nullptr, nullptr, nullptr);
+    if (x >= 330) theme::tint(label, RGB(172, 189, 203));
+    return label;
 }
 
 HWND addEdit(HWND parent, int x, int y, int w, const std::wstring& value) {
-    return CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", value.c_str(),
-        WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, x, y, w, 24,
+    return CreateWindowExW(0, L"EDIT", value.c_str(),
+        WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, x, y + 3, w, 21,
         parent, nullptr, nullptr, nullptr);
 }
 
@@ -200,6 +204,11 @@ std::wstring shortContext(int value) {
 
 void updateContextDescription(State& s) {
     if (!s.controls[Context] || !s.contextDescription || !s.profile) return;
+    if (SendMessageW(s.autoFitContext, BM_GETCHECK, 0, 0) == BST_CHECKED) {
+        SetWindowTextW(s.contextDescription,
+            L"Auto-fit: llama.cpp selects context and GPU offload using available device memory. Requires --fit support.");
+        return;
+    }
     const int pos = static_cast<int>(SendMessageW(s.controls[Context], TBM_GETPOS, 0, 0));
     const int context = kContextSizes[static_cast<size_t>(std::clamp(pos, 0, static_cast<int>(kContextSizes.size() - 1)))];
     const std::wstring value = shortContext(context) + L" (" + std::to_wstring(context) +
@@ -209,6 +218,7 @@ void updateContextDescription(State& s) {
 
 bool saveValues(HWND window, State& s) {
     auto updated = *s.profile;
+    updated.autoFitContext = SendMessageW(s.autoFitContext, BM_GETCHECK, 0, 0) == BST_CHECKED;
     bool ok = true;
     const int contextPos = static_cast<int>(SendMessageW(s.controls[Context], TBM_GETPOS, 0, 0));
     if (contextPos < 0 || contextPos > contextMaxIndex(updated)) ok = false;
@@ -225,9 +235,17 @@ bool saveValues(HWND window, State& s) {
     ok &= parseInt(s.controls[Parallel], 1, 128, updated.parallel);
     ok &= parseInt(s.controls[GpuLayers], 0, 100000, updated.gpuLayers);
     ok &= parseInt(s.controls[CpuMoe], 0, 100000, updated.cpuMoe);
+    updated.visionProjector = text(s.controls[VisionProjector]);
+    if (!updated.visionProjector.empty() && !updated.visionProjector.is_absolute()) {
+        MessageBoxW(window, L"Enter an absolute projector path without quotes or clear it to disable vision.", L"Vision", MB_OK | MB_ICONWARNING);
+        return false;
+    }
     updated.kvK = comboValue(s.controls[KvK]);
     updated.kvV = comboValue(s.controls[KvV]);
     updated.flashAttention = comboValue(s.controls[FlashAttention]);
+    const auto budget = comboValue(s.controls[ReasoningBudget]);
+    if (budget == "Unlimited") updated.reasoningBudget = -1;
+    else ok &= parseInt(s.controls[ReasoningBudget], 0, INT_MAX, updated.reasoningBudget);
     const auto agentLimit = comboValue(s.controls[AgentTurnLimit]);
     if (agentLimit == "Off") updated.agentTurnLimit = 0;
     else if (agentLimit == "Unlimited") updated.agentTurnLimit = -1;
@@ -272,7 +290,9 @@ LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
         auto& p = *s->profile;
         const auto title = L"Profile: " + wide(p.name);
         addStatic(window, 20, 12, 730, 22, title.c_str());
-        addStatic(window, 20, 36, 730, 22, L"Saved per profile. Changes take effect on the next Start/Restart.");
+        addStatic(window,20,36,170,22,L"Vision (CPU)");
+        s->controls[VisionProjector]=addEdit(window,195,32,335,p.visionProjector.wstring());
+        addStatic(window,540,31,220,34,L"mmproj path. Empty = off. Restart AI to apply.");
 
         int y = 66;
         addStatic(window, 20, y + 4, 170, 20, L"Sampling preset");
@@ -289,9 +309,13 @@ LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
         SendMessageW(s->controls[Context], TBM_SETRANGE, TRUE, MAKELPARAM(0, maxContextIndex));
         SendMessageW(s->controls[Context], TBM_SETTICFREQ, 1, 0);
         SendMessageW(s->controls[Context], TBM_SETPOS, TRUE, nearestContextIndex(p.context, maxContextIndex));
-        s->contextDescription = addStatic(window, 330, y + 2, 420, 34, L"");
+        s->autoFitContext = CreateWindowW(L"BUTTON", L"Auto-fit", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+            195, y + 26, 120, 20, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAutoFitContext)), nullptr, nullptr);
+        SendMessageW(s->autoFitContext, BM_SETCHECK, p.autoFitContext ? BST_CHECKED : BST_UNCHECKED, 0);
+        EnableWindow(s->controls[Context], p.autoFitContext ? FALSE : TRUE);
+        s->contextDescription = addStatic(window, 330, y + 2, 420, 50, L"");
         updateContextDescription(*s);
-        y += 36;
+        y += 52;
 
         addRow(window,*s,Temperature,y,L"Temperature",number(p.temperature),L"--temp. Lower = more deterministic; higher = more varied."); y+=36;
         addRow(window,*s,TopK,y,L"Top K",std::to_wstring(p.topK),L"--top-k. Keep only K most likely token candidates."); y+=36;
@@ -324,6 +348,18 @@ LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
         s->controls[AgentTurnLimit]=addCombo(window,195,y,120,agentTurnLimits,std::size(agentTurnLimits),agentLimit);
         addStatic(window,330,y+2,420,34,L"Web UI agenticMaxTurns. Off leaves the Web UI default; Unlimited uses the supported Infinity value."); y+=36;
 
+        const wchar_t* budgets[] = {L"Unlimited",L"0",L"512",L"1024",L"2048",L"4096",L"8192"};
+        const auto budget = p.reasoningBudget < 0 ? std::wstring(L"Unlimited") : std::to_wstring(p.reasoningBudget);
+        addStatic(window,20,y+4,170,20,L"Thinking budget");
+        auto combo = addCombo(window,195,y,120,budgets,std::size(budgets),budget);
+        // Keep custom numeric values from config.json when saving unrelated settings.
+        if (comboValue(combo) != narrow(budget)) {
+            const auto index = SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(budget.c_str()));
+            SendMessageW(combo,CB_SETCURSEL,index,0);
+        }
+        s->controls[ReasoningBudget]=combo;
+        addStatic(window,330,y+2,420,34,L"Thinking tokens per response. 0 ends thinking immediately. Restart AI to apply."); y+=36;
+
         const wchar_t* specTypes[] = {L"none",L"draft-mtp"};
         addStatic(window,20,y+4,170,20,L"Speculative type");
         s->controls[SpecType]=addCombo(window,195,y,120,specTypes,std::size(specTypes),wide(p.specType));
@@ -333,14 +369,14 @@ LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
         const bool mtpReady=p.mtpSupported&&p.mtpFileAvailable;
         const wchar_t* capability = mtpReady
             ? L"MTP: explicit capability and separate draft file available."
-            : L"MTP disabled: requires mtp_supported=true and an existing mtp_model_path.";
-        addStatic(window,20,y+2,730,28,capability);
+            : L"MTP disabled: requires model support and a draft file.";
+        addStatic(window,20,y+2,530,28,capability);
         EnableWindow(s->controls[SpecType],mtpReady?TRUE:FALSE);
         EnableWindow(s->controls[SpecDraftNMax],mtpReady?TRUE:FALSE);
-        y+=34;
 
         CreateWindowW(L"BUTTON",L"Save",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,560,y,85,28,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSave)),nullptr,nullptr);
         CreateWindowW(L"BUTTON",L"Cancel",WS_CHILD|WS_VISIBLE,655,y,85,28,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCancel)),nullptr,nullptr);
+        theme::apply(window, theme::violet, kSave);
         return 0;
     }
     case WM_HSCROLL:
@@ -361,6 +397,12 @@ LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
             if (const auto* preset = findPreset(selectedWide)) applyPreset(*s, *preset);
             return 0;
         }
+        if (LOWORD(wParam) == kAutoFitContext && notification == BN_CLICKED) {
+            const bool enabled = SendMessageW(s->autoFitContext, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            EnableWindow(s->controls[Context], enabled ? FALSE : TRUE);
+            updateContextDescription(*s);
+            return 0;
+        }
         if (notification == EN_CHANGE && isSamplingControl(*s, source)) {
             selectCustomPreset(*s);
             return 0;
@@ -375,7 +417,7 @@ LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
 bool ensureClass() {
     static bool registered=false;
     if(registered)return true;
-    WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=kClassName;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
+    WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=kClassName;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=theme::background();
     registered=RegisterClassW(&wc)!=0 || GetLastError()==ERROR_CLASS_ALREADY_EXISTS;
     return registered;
 }

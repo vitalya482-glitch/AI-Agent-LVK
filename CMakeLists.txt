@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-set(AI_AGENT_LVK_VERSION "0.2.0" CACHE STRING "AI-Agent-LVK version")
+set(AI_AGENT_LVK_VERSION "0.2.5" CACHE STRING "AI-Agent-LVK version")
 project(AI-Agent-LVK VERSION ${AI_AGENT_LVK_VERSION} LANGUAGES CXX)
 
 if(NOT WIN32)
@@ -25,6 +25,7 @@ add_executable(AI-Agent-LVK WIN32
     src/log/LogManager.cpp
     src/port/PortChecker.cpp
     src/ui/ModelSettingsWindow.cpp
+    src/ui/Theme.cpp
     src/ui/DockerSettingsWindow.cpp
     src/ui/FilePicker.cpp
     src/ui/DownloadWindow.cpp

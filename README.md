@@ -121,13 +121,14 @@ profile uses the following editable runtime values:
 
 ```json
 {
-  "context": 8192, "max_context": 262144,
+  "context": 8192, "max_context": 262144, "auto_fit_context": false,
   "parallel": 1, "gpu_layers": 999, "cpu_moe": 27,
   "temperature": 0.3, "top_k": 20, "top_p": 0.95,
   "presence_penalty": 0.0, "repeat_penalty": 1.0, "frequency_penalty": 0.0,
   "batch_size": 512, "ubatch_size": 253,
   "kv_k": "q8_0", "kv_v": "q8_0", "flash_attention": "on",
   "agent_turn_limit": 0,
+  "reasoning_budget": -1,
   "mtp_supported": false, "mtp_model_path": "",
   "spec_type": "none", "spec_draft_n_max": 2,
   "tools": "all", "tools_runtime": "docker:ai-cpp-sandbox"
@@ -143,11 +144,25 @@ Existing Qwen3.6 registrations receive this capability update without changing
 their current context or other per-model settings.
 CPU MoE 27 is an initial setting, not a hardware-independent optimum.
 
+Model Settings offers **Auto-fit** for machines where a manually selected
+context does not fit. When enabled, the launcher passes `-c 0 --fit on` and
+leaves GPU-layer placement to llama.cpp, which estimates a context/offload fit
+from free device memory at launch. The saved manual context and GPU-layer values
+are retained and resume when Auto-fit is turned off. This requires a llama.cpp
+server build that supports `--fit`; see the upstream [fit-params documentation](https://github.com/ggml-org/llama.cpp/tree/master/tools/fit-params).
+The selected context can therefore vary between launches as available memory
+changes.
+
 Model Settings also stores the per-model **Agent turn limit** (`Off`, `10`, `20`,
 `50`, `100`, or `Unlimited`). The launcher passes this to the llama.cpp Web UI
 through its supported `--ui-config` setting `agenticMaxTurns`: `Off` omits the
 override, numeric values set the limit, and `Unlimited` uses the Web UI's
 supported `Infinity` value.
+
+**Thinking budget** limits reasoning tokens per response for the selected model.
+Choose Unlimited (`-1`, omit the flag), 0 to end thinking immediately, or a positive
+token count for `--reasoning-budget`. Save and restart AI to apply. The client
+still controls its total output limit and whether it requests thinking.
 
 Flash Attention accepts `on`, `auto`, `off`; legacy booleans migrate to on/off.
 MTP requires BOTH explicit `mtp_supported=true` and an existing separate
